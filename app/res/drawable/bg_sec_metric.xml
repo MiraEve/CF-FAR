@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <!-- 安全统计小格：浅冷灰底，和卡片形成两级层次 -->
+    <solid android:color="#F4F7FB" />
+    <corners android:radius="10dp" />
+</shape>

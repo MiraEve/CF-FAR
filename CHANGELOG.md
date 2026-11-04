@@ -2,6 +2,33 @@
 
 All notable changes to CF-FAR. Versions follow `MAJOR.MINOR`, `versionCode` is monotonic.
 
+## [1.21] — 2026-11-04
+
+### Added — security is now visible at a glance
+- **Security overview card.** Three metrics above the settings block: `已放行` / `已拦截` counters
+  and the current protection state, plus the most recent event with its **source IP and path**
+  (`最近拦截  223.104.83.61  GET /favicon.ico`). Backed by new `allowedCount` / `blockedCount`
+  counters in `TunnelService`, reset together with `accessCount`.
+- **Colour-graded console.** The log is now rendered through `renderLog()`, which applies spans
+  without touching the underlying text — copying or exporting the log still yields the raw lines:
+  - **red + tinted background + bold** for threats: 拦截 / 拒绝 / 锁定 / 未授权 / 转发失败 /
+    后端不可达 / 401 / 429 / `ERR`
+  - **green** for 放行
+  - **blue** for `[sys]`, **grey-blue** for `[dns]`, **dark grey** for `[cf]`, **amber** for `WRN`/`⚠`
+- The DNS relay failure on port 53 is explicitly **excluded** from threat classification: on Android
+  an unprivileged app cannot bind below 1024, so that line is expected behaviour, not an incident.
+  Verified by 16 classification tests, including that exact line.
+
+### Design
+- iOS-style light surfaces kept; the console is the one deliberately dark element — near-black
+  blue `#0A0F1C` with a 1 dp cold-cyan border, monospace log text.
+- A single 2 dp gradient accent line (cyan → iOS blue → violet) under the brand block. It is the
+  only decorative flourish; everything else stays flat and quiet.
+- New drawables: `bg_console`, `bg_accent_line`, `bg_sec_metric`. No new dependencies — rendering
+  uses only `SpannableStringBuilder`, `ForegroundColorSpan`, `BackgroundColorSpan`, `StyleSpan`.
+- Log rendering capped at 320 lines per refresh instead of 600, and still only rebuilt when the
+  buffer is dirty, so colouring does not add measurable UI work.
+
 ## [1.20] — 2026-10-31
 
 ### Changed

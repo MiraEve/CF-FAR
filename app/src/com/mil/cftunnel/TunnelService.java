@@ -43,6 +43,9 @@ public class TunnelService extends Service {
 
     /** 外部访问统计（界面红色提醒用） */
     public static volatile int accessCount = 0;
+    /** 放行 / 拦截分类计数：界面安全概览直接读 */
+    public static volatile int allowedCount = 0;
+    public static volatile int blockedCount = 0;
     public static volatile long lastAccessAt = 0L;
     public static volatile String lastAccessDesc = "";
     public static volatile boolean lastAccessAllowed = true;
@@ -95,10 +98,14 @@ public class TunnelService extends Service {
             restartCount = 0;
             generation++;
             accessCount = 0;
+            allowedCount = 0;
+            blockedCount = 0;
             lastAccessAt = 0L;
             lastAccessDesc = "";
             publicUrl = null;
             accessCount = 0;
+            allowedCount = 0;
+            blockedCount = 0;
             lastAccessAt = 0L;
             lastAccessDesc = "";
             state = STATE_STARTING;
@@ -224,6 +231,11 @@ public class TunnelService extends Service {
                         new PortForwarder.AccessListener() {
                             public void onAccess(String method, String path, boolean allowed, String clientIp) {
                                 accessCount++;
+                                if (allowed) {
+                                    allowedCount++;
+                                } else {
+                                    blockedCount++;
+                                }
                                 lastAccessAt = System.currentTimeMillis();
                                 lastAccessAllowed = allowed;
                                 lastAccessIp = clientIp == null ? "--" : clientIp;

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <!-- 极细渐变状态线：青 → iOS 蓝 → 紫，唯一的科幻装饰 -->
+    <gradient
+        android:angle="0"
+        android:startColor="#00D1FF"
+        android:centerColor="#0A84FF"
+        android:endColor="#7C3AED" />
+    <size android:width="48dp" android:height="2dp" />
+    <corners android:radius="1dp" />
+</shape>

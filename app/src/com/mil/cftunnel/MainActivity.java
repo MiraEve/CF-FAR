@@ -48,6 +48,10 @@ public class MainActivity extends Activity {
     private Button btnStop;
     private TextView tvLatency;
     private TextView tvLatencyState;
+    private TextView tvSecAllowed;
+    private TextView tvSecBlocked;
+    private TextView tvSecState;
+    private TextView tvSecLast;
     private volatile boolean latencyLoop = true;
     /** 界面不在前台时暂停探测：TCP 连接同样会唤醒射频，后台跑没意义 */
     private volatile boolean latencyPaused = false;
@@ -74,7 +78,7 @@ public class MainActivity extends Activity {
                 dirty = false;
                 boolean wasAtBottom = svLog.getChildAt(0) == null ||
                         svLog.getChildAt(0).getBottom() - (svLog.getScrollY() + svLog.getHeight()) < 48;
-                tvLog.setText(Logger.tail(600));
+                tvLog.setText(renderLog(Logger.tail(320)));
                 if (autoScroll && wasAtBottom) {
                     svLog.post(new Runnable() {
                         public void run() { svLog.fullScroll(View.FOCUS_DOWN); }
@@ -167,6 +171,10 @@ public class MainActivity extends Activity {
         svLog = (ScrollView) findViewById(R.id.svLog);
         tvLatency = (TextView) findViewById(R.id.tvLatency);
         tvLatencyState = (TextView) findViewById(R.id.tvLatencyState);
+        tvSecAllowed = (TextView) findViewById(R.id.tvSecAllowed);
+        tvSecBlocked = (TextView) findViewById(R.id.tvSecBlocked);
+        tvSecState = (TextView) findViewById(R.id.tvSecState);
+        tvSecLast = (TextView) findViewById(R.id.tvSecLast);
         svLog.setOnTouchListener(new View.OnTouchListener() {
             public boolean onTouch(View v, android.view.MotionEvent event) {
                 int action = event.getActionMasked();
@@ -515,7 +523,109 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * 日志分级着色：威胁行红底加粗，扫一眼就能分辨"被拦了"还是"放行了"。
+     * 颜色只在 Spannable 上设置，不改原始日志文本，复制/导出的内容不受影响。
+     */
+    private static final int C_THREAT = 0xFFFF6B6B;
+    private static final int C_THREAT_BG = 0x33FF5F56;
+    private static final int C_ALLOW = 0xFF4ADE80;
+    private static final int C_SYS = 0xFF7DD3FC;
+    private static final int C_DNS = 0xFF94A3B8;
+    private static final int C_CF = 0xFF5B6B85;
+    private static final int C_WARN = 0xFFFBBF24;
+    private static final int C_DEFAULT = 0xFFCBD5E1;
+
+    private static boolean isThreat(String ln) {
+        if (ln.contains("[dns]")) {
+            return false;   // DNS 中继 53 端口被拒是 Android 预期限制，不是安全事件
+        }
+        return ln.contains("拦截") || ln.contains("拒绝") || ln.contains("锁定")
+                || ln.contains("未授权") || ln.contains("转发失败") || ln.contains("后端不可达")
+                || ln.contains("401") || ln.contains("429") || ln.contains("失败")
+                || ln.contains(" ERR ");
+    }
+
+    private static int colorOf(String ln) {
+        if (isThreat(ln)) {
+            return C_THREAT;
+        }
+        if (ln.contains("放行")) {
+            return C_ALLOW;
+        }
+        if (ln.contains(" WRN ") || ln.contains("⚠")) {
+            return C_WARN;
+        }
+        if (ln.contains("[sys]")) {
+            return C_SYS;
+        }
+        if (ln.contains("[dns]")) {
+            return C_DNS;
+        }
+        if (ln.contains("[cf]")) {
+            return C_CF;
+        }
+        return C_DEFAULT;
+    }
+
+    private CharSequence renderLog(String raw) {
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+        if (raw == null) {
+            return sb;
+        }
+        String[] lines = raw.split("\n");
+        for (int i = 0; i < lines.length; i++) {
+            String ln = lines[i];
+            int start = sb.length();
+            sb.append(ln);
+            if (i < lines.length - 1) {
+                sb.append("\n");
+            }
+            int end = sb.length();
+            if (end <= start) {
+                continue;
+            }
+            int span = android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE;
+            sb.setSpan(new android.text.style.ForegroundColorSpan(colorOf(ln)), start, end, span);
+            if (isThreat(ln)) {
+                sb.setSpan(new android.text.style.BackgroundColorSpan(C_THREAT_BG), start, end, span);
+                sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, end, span);
+            }
+        }
+        return sb;
+    }
+
+    /** 安全概览卡：放行/拦截计数 + 最近事件的来源 IP */
+    private void updateSecurityPanel() {
+        if (tvSecAllowed == null) {
+            return;
+        }
+        tvSecAllowed.setText(String.valueOf(TunnelService.allowedCount));
+        tvSecBlocked.setText(String.valueOf(TunnelService.blockedCount));
+        int st = TunnelService.state;
+        if (st == TunnelService.STATE_RUNNING) {
+            tvSecState.setText("防护中");
+            tvSecState.setTextColor(0xFF0F9D63);
+        } else if (st == TunnelService.STATE_STARTING) {
+            tvSecState.setText("启动中");
+            tvSecState.setTextColor(0xFFB7791F);
+        } else {
+            tvSecState.setText("待机");
+            tvSecState.setTextColor(0xFF8993A5);
+        }
+        if (TunnelService.accessCount > 0) {
+            String ip = TunnelService.lastAccessIp == null ? "--" : TunnelService.lastAccessIp;
+            boolean ok = TunnelService.lastAccessAllowed;
+            tvSecLast.setText((ok ? "最近放行  " : "最近拦截  ") + ip + "   " + TunnelService.lastAccessDesc);
+            tvSecLast.setTextColor(ok ? 0xFF0F9D63 : 0xFFD14343);
+        } else {
+            tvSecLast.setText("暂无访问记录 —— 有人连接时显示来源 IP 与路径");
+            tvSecLast.setTextColor(0xFF8993A5);
+        }
+    }
+
     private void refreshStatus() {
+        updateSecurityPanel();
         updateTokenState();
         updateAuditState();
         updateHeaderOnlyState();
