@@ -27,6 +27,10 @@ public class MainActivity extends Activity {
     private EditText etLocalPort;
     private EditText etToken;
     private TextView tvAlert;
+    private TextView tvErrorAlert;
+    private String lastSeenError = "";
+    private EditText etTunnelToken;
+    private EditText etPublicHost;
     private TextView tvTokenState;
     private TextView tvVersion;
     private android.widget.CheckBox cbUnlimited;
@@ -99,6 +103,15 @@ public class MainActivity extends Activity {
 
         etLocalPort = (EditText) findViewById(R.id.etLocalPort);
         etToken = (EditText) findViewById(R.id.etToken);
+        etTunnelToken = (EditText) findViewById(R.id.etTunnelToken);
+        etPublicHost = (EditText) findViewById(R.id.etPublicHost);
+        tvErrorAlert = (TextView) findViewById(R.id.tvErrorAlert);
+        tvErrorAlert.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                v.setVisibility(View.GONE);
+                lastSeenError = TunnelService.lastError == null ? "" : TunnelService.lastError;
+            }
+        });
         tvAlert = (TextView) findViewById(R.id.tvAlert);
         tvTokenState = (TextView) findViewById(R.id.tvTokenState);
         tvVersion = (TextView) findViewById(R.id.tvVersion);
@@ -314,6 +327,8 @@ public class MainActivity extends Activity {
         etHost.setText(sp.getString("targetHost", "127.0.0.1"));
         etTargetPort.setText(String.valueOf(sp.getInt("targetPort", 8080)));
         etToken.setText(sp.getString("token", ""));
+        etTunnelToken.setText(sp.getString("tunnelToken", ""));
+        etPublicHost.setText(sp.getString("publicHost", ""));
         cbUnlimited.setChecked(sp.getBoolean("unlimitedAttack", false));
         cbHeaderOnly.setChecked(sp.getBoolean("headerOnly", false));
         String p = sp.getString("protocol", "http2");
@@ -335,6 +350,8 @@ public class MainActivity extends Activity {
                 .putString("token", c.token)
                 .putBoolean("unlimitedAttack", c.unlimitedAttack)
                 .putBoolean("headerOnly", c.headerOnly)
+                .putString("tunnelToken", c.tunnelToken)
+                .putString("publicHost", c.publicHost)
                 .apply();
     }
 
@@ -357,6 +374,10 @@ public class MainActivity extends Activity {
     }
 
     private void startTunnel() {
+        lastSeenError = "";
+        if (tvErrorAlert != null) {
+            tvErrorAlert.setVisibility(View.GONE);
+        }
         Config c = new Config();
         int lp = parseInt(etLocalPort, 8888, "本地端口");
         if (lp < 0) {
@@ -381,6 +402,8 @@ public class MainActivity extends Activity {
         c.targetPort = tp;
         c.protocol = rgProtocol.getCheckedRadioButtonId() == R.id.rbQuic ? "quic" : "http2";
         c.token = etToken.getText().toString().trim();
+        c.tunnelToken = etTunnelToken.getText().toString().trim();
+        c.publicHost = etPublicHost.getText().toString().trim();
         c.unlimitedAttack = cbUnlimited.isChecked();
         c.headerOnly = cbHeaderOnly.isChecked();
         c.keepAwake = true;
@@ -394,6 +417,8 @@ public class MainActivity extends Activity {
         i.putExtra("protocol", c.protocol);
         i.putExtra("keepAwake", c.keepAwake);
         i.putExtra("token", c.token);
+        i.putExtra("tunnelToken", c.tunnelToken);
+        i.putExtra("publicHost", c.publicHost);
         i.putExtra("unlimitedAttack", c.unlimitedAttack);
         i.putExtra("headerOnly", c.headerOnly);
         pendingStart = i;
@@ -629,6 +654,14 @@ public class MainActivity extends Activity {
         updateTokenState();
         updateAuditState();
         updateHeaderOnlyState();
+        // 启动失败（尤其 429 限流）必须显示在界面上，不能只写在日志里
+        String err = TunnelService.lastError;
+        if (err != null && err.length() > 0 && !err.equals(lastSeenError)
+                && TunnelService.state == TunnelService.STATE_IDLE) {
+            lastSeenError = err;
+            tvErrorAlert.setVisibility(View.VISIBLE);
+            tvErrorAlert.setText(err);
+        }
         if (PortForwarder.lastBackendFailAt != lastSeenBackendFail) {
             lastSeenBackendFail = PortForwarder.lastBackendFailAt;
             if (lastSeenBackendFail > 0) {
@@ -653,7 +686,13 @@ public class MainActivity extends Activity {
                 tvState.setText("状态: 停止中 ...");
                 break;
             default:
-                tvState.setText("状态: 未运行");
+                if (FailurePolicy.RATE_LIMIT.equals(TunnelService.lastFailureKind)) {
+                    tvState.setText("状态: 限流暂停（看下方提示）");
+                } else if (err != null && err.length() > 0) {
+                    tvState.setText("状态: 启动失败（看下方提示）");
+                } else {
+                    tvState.setText("状态: 未运行");
+                }
                 break;
         }
         updateLatencyView();

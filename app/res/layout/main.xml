@@ -117,12 +117,42 @@
           <TextView android:id="@+id/tvAuditAlert" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:background="@drawable/bg_warning" android:padding="10dp" android:text="⚠ 审计测试模式已开启：失败次数锁定已关闭。测试结束后建议关闭此模式。" android:textColor="#A44B16" android:textSize="11sp" android:textStyle="bold" android:visibility="gone" />
         </LinearLayout>
 
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="固定隧道（可选）" android:textColor="#172033" android:textSize="15sp"
+            android:textStyle="bold" android:layout_marginTop="13dp" android:layout_marginBottom="6dp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:padding="12dp" android:background="@drawable/bg_card">
+          <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+              android:text="临时隧道被限流（429）时，填固定隧道 Token 可彻底绕开配额限制。"
+              android:textColor="#5F6B7D" android:textSize="11sp" />
+          <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+              android:text="Cloudflare Tunnel Token" android:textColor="#5F6B7D" android:textSize="12sp"
+              android:layout_marginTop="10dp" />
+          <EditText android:id="@+id/etTunnelToken" android:layout_width="match_parent" android:layout_height="40dp"
+              android:layout_marginTop="5dp" android:paddingLeft="12dp" android:paddingRight="12dp"
+              android:background="@drawable/bg_input" android:hint="留空 = 临时隧道"
+              android:inputType="textVisiblePassword" android:textSize="13sp" android:textColor="#172033" />
+          <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+              android:text="对外域名（仅用于显示与复制）" android:textColor="#5F6B7D" android:textSize="12sp"
+              android:layout_marginTop="10dp" />
+          <EditText android:id="@+id/etPublicHost" android:layout_width="match_parent" android:layout_height="40dp"
+              android:layout_marginTop="5dp" android:paddingLeft="12dp" android:paddingRight="12dp"
+              android:background="@drawable/bg_input" android:hint="https://xxx.example.com"
+              android:inputType="textUri" android:textSize="13sp" android:textColor="#172033" />
+          <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+              android:layout_marginTop="8dp"
+              android:text="获取：Cloudflare 后台 → Zero Trust → Networks → Tunnels → 创建隧道 → 复制 Token；域名在该隧道的 Public Hostname 中配置。"
+              android:textColor="#8993A5" android:textSize="10sp" />
+        </LinearLayout>
+
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="18dp">
           <Button android:id="@+id/btnStart" android:layout_width="0dp" android:layout_height="52dp" android:layout_weight="1" android:text="启动隧道" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="15sp" android:background="@drawable/bg_primary_button" android:backgroundTint="@null" />
           <Button android:id="@+id/btnStop" android:layout_width="0dp" android:layout_height="52dp" android:layout_weight="1" android:layout_marginLeft="10dp" android:text="停止" android:textColor="#34445D" android:textSize="15sp" android:background="@drawable/bg_secondary_button" android:backgroundTint="@null" />
         </LinearLayout>
 
         <TextView android:id="@+id/tvAlert" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:background="@drawable/bg_warning" android:padding="10dp" android:textColor="#B42318" android:textSize="12sp" android:textStyle="bold" android:visibility="gone" />
+
+        <TextView android:id="@+id/tvErrorAlert" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:background="@drawable/bg_warning" android:padding="12dp" android:textColor="#B42318" android:textSize="12sp" android:visibility="gone" />
 
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:layout_marginTop="22dp" android:layout_marginBottom="9dp">
           <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="运行日志" android:textColor="#172033" android:textSize="17sp" android:textStyle="bold" />

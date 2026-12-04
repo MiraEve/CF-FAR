@@ -2,6 +2,40 @@
 
 All notable changes to CF-FAR. Versions follow `MAJOR.MINOR`, `versionCode` is monotonic.
 
+## [1.22] — 2026-12-04
+
+### Fixed — the "I pressed start ten times and it never worked" bug
+
+The tunnel never failed to start locally: cloudflared reached the Cloudflare edge and received an
+HTTP response. The blocker was `quick tunnel provisioning failed with status 429` —
+`trycloudflare.com` rate-limits anonymous tunnels per egress IP. The old code treated that as a
+generic process crash and retried at 2/4/6/8/10/12/14/16 s intervals, **amplifying** the limit every
+time. Combined with repeated manual starts, the app could never recover.
+
+- New `FailurePolicy` classifies cloudflared output into `RATE_LIMIT` / `AUTH` / `PROVISION` /
+  `OTHER`; only genuine network faults are retried.
+- A 429 now **stops reconnecting immediately** and opens a 90 s cooldown, persisted in
+  `SharedPreferences` so killing the process does not reset it. Start attempts inside the window
+  are rejected before any request is sent.
+- Token-invalid and provisioning failures also stop retrying, with actionable messages.
+- Failures are surfaced in a UI card (status becomes `限流暂停`), not only in `[sys]` log lines.
+- 22 unit tests, including the regression: eight start clicks produce 8 provisioning requests
+  before the fix and exactly 1 after.
+
+### Added — fixed-tunnel mode
+
+- Optional **Cloudflare Tunnel Token** and **public hostname** fields. With a token, the app runs
+  `tunnel run --token …` instead of requesting a Quick Tunnel address, so the 429 quota cannot
+  apply. The token is masked in logs and never persisted to the log file.
+- `CfProcess.Callback.onReady()` reports a registered named-tunnel connection (there is no
+  `trycloudflare.com` URL to detect in that mode).
+
+### Verification
+
+- `versionCode 23`, `versionName 1.22`; signature identical to 1.21 (in-place upgrade works).
+- Bundled cloudflared byte-for-byte identical to the previous release.
+- `zipalign -c` and `apksigner verify` pass; APK sha256 `9ce7e2908381bb154078b46510c8296c9167a13c191f1ecec47734707c5cf761`.
+
 ## [1.21] — 2026-11-04
 
 ### Added — security is now visible at a glance

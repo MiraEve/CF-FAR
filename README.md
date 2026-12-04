@@ -10,27 +10,44 @@ token gateway, brute-force protection and a live access log.
 
 ## ⬇️ Download
 
-[![Download APK](https://img.shields.io/badge/⬇_Download-CfTunnel--v1.21.apk-2ea44f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/MiraEve/CF-FAR/releases/latest/download/CfTunnel-v1.21.apk)
+[![Download APK](https://img.shields.io/badge/⬇_Download-CfTunnel--v1.21.apk-2ea44f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/MiraEve/CF-FAR/releases/latest/download/CfTunnel-v1.22.apk)
 [![Latest release](https://img.shields.io/github/v/release/MiraEve/CF-FAR?style=for-the-badge&label=release&color=blue)](https://github.com/MiraEve/CF-FAR/releases/latest)
 [![License](https://img.shields.io/github/license/MiraEve/CF-FAR?style=for-the-badge&color=orange)](LICENSE)
 
-**Download:** [`CfTunnel-v1.21.apk`](https://github.com/MiraEve/CF-FAR/releases/latest/download/CfTunnel-v1.21.apk) · 18 MB · arm64-v8a · Android 9+
+**Download:** [`CfTunnel-v1.22.apk`](https://github.com/MiraEve/CF-FAR/releases/latest/download/CfTunnel-v1.22.apk) · 18 MB · arm64-v8a · Android 9+
 
 > There is no APK in the source tree on purpose — binaries live in
-> **[Releases](https://github.com/MiraEve/CF-FAR/releases/latest)**. Pick `CfTunnel-v1.21.apk` under *Assets*.
+> **[Releases](https://github.com/MiraEve/CF-FAR/releases/latest)**. Pick `CfTunnel-v1.22.apk` under *Assets*.
 
 **Install:** download → allow *install unknown apps* → open → set local port → **Start tunnel** → **Copy URL + token**.
 
 Verify the download:
 ```bash
-sha256sum CfTunnel-v1.21.apk
-# f65ae1df7290e54f9ac97548a68e73938450b2ee40933530f36286dd4b4eb7ed
+sha256sum CfTunnel-v1.22.apk
+# 9ce7e2908381bb154078b46510c8296c9167a13c191f1ecec47734707c5cf761
 ```
 
 ---
 
 
 ---
+
+## When Quick Tunnel returns HTTP 429
+
+Quick Tunnels (`trycloudflare.com`) are rate-limited per egress IP. Older builds treated the
+resulting `429` as an ordinary process crash and retried every 2/4/6/8… seconds, which only
+extended the limit. v1.22 stops that:
+
+- `FailurePolicy` classifies each cloudflared line into `RATE_LIMIT` / `AUTH` / `PROVISION` / `OTHER`.
+- A 429 **stops all reconnect attempts immediately** and starts a 90 s cooldown (persisted, so it
+  survives process death). Starting during the cooldown sends no request at all.
+- The reason and three remedies are shown in the UI instead of being buried in the log.
+- **Fixed-tunnel mode**: paste a Cloudflare Tunnel token into the new optional block and the app
+  runs `tunnel run --token …`, never requesting a Quick Tunnel domain — no quota, no 429.
+
+If you hit the limit: switch networks (WiFi ↔ mobile data) to change your egress IP, or wait
+10–30 minutes. For reliable long-term use, create a named tunnel in Cloudflare Zero Trust
+(Networks → Tunnels), paste its token, and set the public hostname for display/copy.
 
 ## Why this exists
 

@@ -59,6 +59,13 @@ public class TunnelService extends Service {
     /** 当前真正生效的令牌指纹（SHA-256 前 8 字节 hex），用于判断"改了令牌但没重启" */
     public static volatile String activeTokenSig = "";
 
+    /** 最近一次失败的可读原因，供界面直接提示（不是只埋在日志里） */
+    public static volatile String lastError = "";
+    /** 最近一次失败分类，取值见 FailurePolicy */
+    public static volatile String lastFailureKind = FailurePolicy.NONE;
+    /** 触发 429 后的冷却截止时间（epoch ms）；持久化，进程被杀也有效 */
+    public static volatile long rateLimitedUntil = 0L;
+
     private static final String CHANNEL_ID = "cf_tunnel";
     private static final int NOTIF_ID = 1001;
     private static final int MAX_RESTART = 8;
@@ -94,6 +101,8 @@ public class TunnelService extends Service {
 
         final Config cfg = loadConfig(intent);
         if (!wantRun) {
+            lastError = "";
+            lastFailureKind = FailurePolicy.NONE;
             wantRun = true;
             restartCount = 0;
             generation++;
@@ -134,7 +143,10 @@ public class TunnelService extends Service {
         c.token = sp.getString("token", "");
         c.unlimitedAttack = sp.getBoolean("unlimitedAttack", false);
         c.headerOnly = sp.getBoolean("headerOnly", false);
-        c.token = sp.getString("token", "");
+        c.tunnelToken = sp.getString("tunnelToken", "");
+        c.publicHost = sp.getString("publicHost", "");
+        rateLimitedUntil = Math.max(rateLimitedUntil,
+                getSharedPreferences("runtime", MODE_PRIVATE).getLong("rateLimitedUntil", 0L));
 
         if (i != null && i.hasExtra("localPort")) {
             c.localPort = i.getIntExtra("localPort", c.localPort);
@@ -146,6 +158,14 @@ public class TunnelService extends Service {
             String tk = i.getStringExtra("token");
             if (tk != null) {
                 c.token = tk;
+            }
+            String ttk = i.getStringExtra("tunnelToken");
+            if (ttk != null) {
+                c.tunnelToken = ttk;
+            }
+            String ph = i.getStringExtra("publicHost");
+            if (ph != null) {
+                c.publicHost = ph;
             }
         }
         if (c.targetHost == null || c.targetHost.trim().length() == 0) {
@@ -188,6 +208,24 @@ public class TunnelService extends Service {
                     + "  协议=" + c.protocol + "  edge-ip=" + (c.edgeIpVersion == 0 ? "auto" : c.edgeIpVersion)
                     + "  无限攻击=" + (c.unlimitedAttack ? "开" : "关")
                     + "  鉴权=" + (c.headerOnly ? "仅Header（URL令牌禁用）" : "URL+Header"));
+            Logger.log("sys", "隧道模式: "
+                    + (c.namedTunnel() ? "固定隧道（Token，不经过 trycloudflare，不受 429 限额）"
+                                       : "临时隧道（trycloudflare.com）"));
+
+            // 冷却窗口内不再向 Cloudflare 发请求：重试只会延长限额。
+            // 固定隧道模式不受此限制，因为压根不走临时域名分配接口。
+            if (!c.namedTunnel()) {
+                long remainMs = rateLimitedUntil - System.currentTimeMillis();
+                if (remainMs > 0) {
+                    long sec = (remainMs + 999) / 1000;
+                    String msg = FailurePolicy.rateLimitTitle() + "。冷却剩余 " + sec
+                            + " 秒，已拒绝本次启动（未发出请求）。"
+                            + "切换网络或改填固定隧道 Token 可立即恢复。";
+                    Logger.log("sys", msg);
+                    fail(msg, FailurePolicy.RATE_LIMIT);
+                    return;
+                }
+            }
 
             if (!isSupportedAbi()) {
                 fail("当前设备不是 arm64 架构，内置的 cloudflared 无法运行（ABI: " + abiList() + "）");
@@ -252,7 +290,7 @@ public class TunnelService extends Service {
             }
 
             launchCf(c);
-            watchFirstUrl();
+            watchFirstUrl(c.namedTunnel());
         } catch (Throwable e) {
             fail("启动异常: " + e);
         }
@@ -302,7 +340,7 @@ public class TunnelService extends Service {
     }
 
     /** 60 秒内没拿到地址就提醒一次，方便排查 */
-    private void watchFirstUrl() {
+    private void watchFirstUrl(final boolean named) {
         final int myGen = generation;
         Thread t = new Thread(new Runnable() {
             public void run() {
@@ -310,9 +348,11 @@ public class TunnelService extends Service {
                     Thread.sleep(60000);
                 } catch (InterruptedException ignored) {
                 }
-                if (myGen == generation && publicUrl == null && wantRun) {
-                    Logger.log("sys", "60 秒仍未取得隧道地址，请检查日志中的 cloudflared 报错"
-                            + "（常见：DNS 不可用 / 网络不通 / 需要切换协议）");
+                if (myGen == generation && state != STATE_RUNNING && wantRun) {
+                    Logger.log("sys", named
+                            ? "60 秒仍未注册固定隧道连接，请检查 [cf] 报错（常见：Token 错误 / 网络不通）"
+                            : "60 秒仍未取得隧道地址，请检查日志中的 cloudflared 报错"
+                              + "（常见：DNS 不可用 / 网络不通 / 需要切换协议 / 临时隧道限额）");
                 }
             }
         }, "url-watch");
@@ -329,7 +369,8 @@ public class TunnelService extends Service {
         try {
             CfProcess p = new CfProcess(getFilesDir(), binFile);
             cf = p;
-            p.start(c.localUrl(), c.protocol, c.edgeIpVersion, caBundle, new CfProcess.Callback() {
+            p.start(c.localUrl(), c.protocol, c.edgeIpVersion, caBundle, c.tunnelToken,
+                    new CfProcess.Callback() {
                 public void onUrl(String url) {
                     if (myGen != generation) {
                         return;
@@ -337,11 +378,27 @@ public class TunnelService extends Service {
                     publicUrl = url;
                     state = STATE_RUNNING;
                     restartCount = 0;
+                    lastError = "";
                     updateNotification("已连接", url);
                     Logger.log("sys", "远程地址就绪，可直接复制下发");
                 }
 
-                public void onExit(int code) {
+                public void onReady() {
+                    if (myGen != generation) {
+                        return;
+                    }
+                    String host = c.publicHost == null ? "" : c.publicHost.trim();
+                    publicUrl = host.length() > 0
+                            ? host : "固定隧道已连接（域名请在 Cloudflare 后台查看）";
+                    state = STATE_RUNNING;
+                    restartCount = 0;
+                    lastError = "";
+                    updateNotification("已连接", publicUrl);
+                    Logger.log("sys", "固定隧道连接已注册"
+                            + (host.length() > 0 ? "，域名: " + host : ""));
+                }
+
+                public void onExit(int code, String failure) {
                     if (myGen != generation) {
                         return;
                     }
@@ -350,14 +407,43 @@ public class TunnelService extends Service {
                         state = STATE_IDLE;
                         return;
                     }
-                    restartCount++;
-                    if (restartCount > MAX_RESTART) {
-                        fail("cloudflared 连续异常退出 " + MAX_RESTART + " 次，已放弃重连");
+
+                    // 429 是 Cloudflare 的配额限制，立刻止损：不再重连，进入冷却。
+                    // 每一次重试都会延长限额，这是原来"越启动越起不来"的直接原因。
+                    if (FailurePolicy.RATE_LIMIT.equals(failure)) {
+                        rateLimitedUntil = System.currentTimeMillis()
+                                + FailurePolicy.RATE_LIMIT_COOLDOWN_SEC * 1000L;
+                        getSharedPreferences("runtime", MODE_PRIVATE).edit()
+                                .putLong("rateLimitedUntil", rateLimitedUntil).apply();
+                        String msg = FailurePolicy.rateLimitTitle() + "。\n"
+                                + FailurePolicy.rateLimitAdvice(FailurePolicy.RATE_LIMIT_COOLDOWN_SEC);
+                        Logger.log("sys", msg);
+                        fail(msg, failure);
                         return;
                     }
-                    int delay = Math.min(30, 2 * restartCount);
-                    Logger.log("sys", "cloudflared 异常退出(code=" + code + ")，" + delay
-                            + " 秒后第 " + restartCount + " 次重连");
+
+                    // 鉴权失败与分配失败都属于"重试也不会成功"，给出可操作原因
+                    if (FailurePolicy.AUTH.equals(failure)) {
+                        fail("固定隧道 Token 无效或已过期（code=" + code + "）。请到 Cloudflare 后台"
+                                + " → Zero Trust → Networks → Tunnels 重新复制 Token；"
+                                + "或清空 Token 改回临时隧道。", failure);
+                        return;
+                    }
+                    if (FailurePolicy.PROVISION.equals(failure)) {
+                        fail("Cloudflare 未能分配临时隧道（code=" + code + "）。"
+                                + "切换网络重试，或改填固定隧道 Token。", failure);
+                        return;
+                    }
+
+                    restartCount++;
+                    if (restartCount > MAX_RESTART) {
+                        fail("cloudflared 连续异常退出 " + MAX_RESTART
+                                + " 次，已放弃重连。请查看日志中的 [cf] 报错。", failure);
+                        return;
+                    }
+                    final int delay = FailurePolicy.delaySeconds(failure, restartCount);
+                    Logger.log("sys", "cloudflared 异常退出(code=" + code + "，" + failure
+                            + ")，" + delay + " 秒后第 " + restartCount + " 次重连");
                     state = STATE_STARTING;
                     updateNotification("重连中", "第 " + restartCount + " 次");
                     new Thread(new Runnable() {
@@ -374,7 +460,9 @@ public class TunnelService extends Service {
                 }
             });
             updateNotification("正在连接 Cloudflare", c.targetDesc());
-            Logger.log("sys", "cloudflared 已拉起，等待分配 trycloudflare 地址 ...");
+            Logger.log("sys", c.namedTunnel()
+                    ? "cloudflared 已拉起（固定隧道），等待连接注册 ..."
+                    : "cloudflared 已拉起，等待分配 trycloudflare 地址 ...");
         } catch (Throwable e) {
             fail("cloudflared 启动失败: " + e);
         }
@@ -660,6 +748,12 @@ public class TunnelService extends Service {
 
     /** 启动失败：清理已占用的资源后退出，避免端口/进程泄漏 */
     private void fail(String msg) {
+        fail(msg, FailurePolicy.OTHER);
+    }
+
+    private void fail(String msg, String kind) {
+        lastError = msg;
+        lastFailureKind = kind;
         Logger.log("sys", "启动失败: " + msg);
         wantRun = false;
         generation++;
